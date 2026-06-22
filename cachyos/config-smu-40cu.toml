@@ -1,0 +1,91 @@
+# cyan-skillfish-governor-smu config for 40 CU unlocked BC-250
+# Install to /etc/cyan-skillfish-governor-smu/config.toml
+# (back up the existing config first: cp config.toml config.toml.pre-40cu)
+#
+# Based on the upstream 0.4.6 defaults (config.toml.pacnew), whose voltage
+# curve already matches the bc250-40cu-unlock recommendation (1500 MHz @ 900 mV).
+#
+# 40 CU thermals (measured upstream): 1500 MHz = 83°C / 125 W. 2000 MHz = 96°C / 181 W.
+# The frequency-range cap below is the ONE number to raise later (in small
+# steps, watching temps) — safe-point voltages are already defined up to 2000.
+
+# us
+[timing.intervals]
+sample = 250
+adjust = 100_000
+
+[gpu-usage]
+fix-metrics = true
+method = "busy-flag" # "busy-flag" or "process"
+flush-every = 10
+
+[gpu]
+set-method = "smu"  # "smu" or "kernel"
+
+[dbus]
+enabled = true
+
+# Hard frequency cap — the 40 CU thermal guard.
+# min 500 (not upstream's 1000) to keep idle power down on a 24/7 box.
+[frequency-range]
+min = 500     # MHz
+max = 1500    # MHz  <- raise iteratively, never past 1850 without temp data
+
+# MHz/ms
+[timing.ramp-rates]
+normal = 1
+burst = 50
+
+# number of samples
+[timing]
+burst-samples = 60
+down-events = 5
+
+# MHz
+[frequency-thresholds]
+adjust = 10
+
+# %
+[load-target]
+upper = 0.65
+lower = 0.50
+
+#°C
+[temperature]
+throttling = 85
+throttling_recovery = 75
+
+# Voltage curve: upstream 0.4.6 defaults. Higher voltages than the old
+# 24 CU-tuned curve are deliberate — 40 active CUs draw more current,
+# so voltage droop under load is worse.
+[[safe-points]]
+frequency = 500
+voltage = 700
+
+[[safe-points]]
+frequency = 1000
+voltage = 800
+
+[[safe-points]]
+frequency = 1175
+voltage = 850
+
+[[safe-points]]
+frequency = 1500
+voltage = 900
+
+[[safe-points]]
+frequency = 1600
+voltage = 910
+
+[[safe-points]]
+frequency = 1700
+voltage = 920
+
+[[safe-points]]
+frequency = 1850
+voltage = 930
+
+[[safe-points]]
+frequency = 2000
+voltage = 960

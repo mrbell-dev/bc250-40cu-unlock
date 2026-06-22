@@ -82,6 +82,22 @@ write_cc_patch() {
 ENDCC
 }
 
+# The mkinitcpio kms/modconf hooks embed amdgpu + modprobe.d into the
+# initramfs for early KMS, so it must be regenerated after module/conf changes.
+# CachyOS+Limine has no /etc/mkinitcpio.d presets; limine-mkinitcpio is the
+# correct tool there (also updates Limine boot entries).
+regen_initramfs() {
+    if command -v limine-mkinitcpio >/dev/null 2>&1; then
+        info "Regenerating initramfs via limine-mkinitcpio..."
+        limine-mkinitcpio
+    elif command -v mkinitcpio >/dev/null 2>&1; then
+        info "Regenerating initramfs via mkinitcpio -P..."
+        mkinitcpio -P
+    else
+        warn "No initramfs tool found — regenerate manually if early KMS is used."
+    fi
+}
+
 check_bc250() {
     if ! lspci -nn 2>/dev/null | grep -qi "${BC250_PCI_ID}"; then
         warn "No BC-250 (PCI ID 13fe) detected. This patch is BC-250 specific."
@@ -229,8 +245,16 @@ build_module() {
         trace_copied=1
     fi
 
+    # CachyOS kernels are built with clang ThinLTO; external modules must use LLVM too
+    local llvm_flag=""
+    if grep -q '^CONFIG_CC_IS_CLANG=y' "${kbuild}/.config" 2>/dev/null; then
+        command -v clang >/dev/null 2>&1 || die "Kernel built with clang but clang not installed (pacman -S clang llvm lld)"
+        llvm_flag="LLVM=1"
+        info "Clang-built kernel detected, building with LLVM=1"
+    fi
+
     info "Building amdgpu module for kernel ${KVER} (2-5 min)..."
-    make -C "$kbuild" M="$amdgpu_dir" -j"$(nproc)" modules 2>&1 | tail -10 >&2
+    make -C "$kbuild" M="$amdgpu_dir" ${llvm_flag} -j"$(nproc)" modules 2>&1 | tail -10 >&2
     local make_rc=${PIPESTATUS[0]}
 
     [ "$trace_copied" -eq 1 ] && rm -f "$trace_dst"
@@ -243,6 +267,14 @@ build_module() {
     # Use grep -qa to avoid SIGPIPE/pipefail issue with `strings | grep -q` on large .ko files
     if ! grep -qa 'bc250_cc_write_mode' "$built"; then
         die "Built module missing bc250_cc_write_mode - patch failed"
+    fi
+
+    # Strip debug info (keeps .BTF/.modinfo) — unstripped builds are ~600MB and
+    # would balloon the initramfs, since the mkinitcpio kms hook embeds amdgpu
+    if command -v llvm-strip >/dev/null 2>&1; then
+        llvm-strip --strip-debug "$built"
+    else
+        strip --strip-debug "$built"
     fi
 
     info "Build successful: ${built} ($(du -h "$built" | cut -f1))"
@@ -296,6 +328,7 @@ do_enable() {
         rm -f "$CONF40"
         exit 1
     fi
+    regen_initramfs
     info "Rebooting..."
     sleep 2
     reboot
@@ -303,6 +336,7 @@ do_enable() {
 
 do_disable() {
     rm -f "$CONF40"
+    regen_initramfs
     info "40 CU config removed. Rebooting to stock 24 CU..."
     sleep 2
     reboot
@@ -317,6 +351,7 @@ do_restore() {
     cp "$backup" "$target"
     rm -f "$CONF40"
     depmod -a "$KVER"
+    regen_initramfs
     info "Original module restored. Reboot to apply."
 }
 

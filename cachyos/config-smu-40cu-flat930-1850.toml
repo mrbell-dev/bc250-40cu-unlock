@@ -1,0 +1,74 @@
+# cyan-skillfish-governor-smu config for 40 CU unlocked BC-250 — FLAT 930 mV, 1850 MHz cap
+# Install to /etc/cyan-skillfish-governor-smu/config.toml
+#
+# EXPERIMENTAL HIGH-CLOCK STEP (2026-06-11), jumped from verified 1500/900.
+# 1850/930 is an explicit point on the upstream 0.4.6 default curve, but that
+# curve was shipped for stock 24 CU boards — NOT validated for this board's
+# unlocked CUs. Supervised runs only until the full gauntlet passes:
+#   pinned-1850 verify, 5x dynamic verify, FurMark soak, hot verify.
+# Estimated sustained: ~180 W, ~80C+ (vs measured 138 W / 71C at 1500/900).
+# Governor throttles at 85C — if it throttle-bounces under sustained load,
+# back off; do NOT raise the throttle limit.
+#
+# RULE (see CACHYOS-INSTALL-NOTES.md "CRITICAL FINDING"): voltage must be
+# FLAT across the entire active frequency range — sloped curves silently
+# corrupt compute during DVFS ramps at 40 CU. Governor uses ceiling lookup
+# (no interpolation), so exactly two equal points define the flat region.
+
+# us
+[timing.intervals]
+sample = 250
+adjust = 100_000
+
+[gpu-usage]
+fix-metrics = true
+method = "busy-flag" # "busy-flag" or "process"
+flush-every = 10
+
+[gpu]
+set-method = "smu"  # "smu" or "kernel"
+
+[dbus]
+enabled = true
+
+[frequency-range]
+min = 500     # MHz
+max = 1850    # MHz  <- experimental (verified-good fallback: 1500 with flat 900)
+
+# MHz/ms
+[timing.ramp-rates]
+normal = 1
+burst = 50
+
+# number of samples
+[timing]
+burst-samples = 60
+down-events = 5
+
+# MHz
+[frequency-thresholds]
+adjust = 10
+
+# %
+[load-target]
+upper = 0.65
+lower = 0.50
+
+#°C
+[temperature]
+throttling = 85
+throttling_recovery = 75
+
+# FLAT voltage 500-1850: transitions change frequency only, never voltage.
+# NO safe-points above 1850 — deliberate hard ceiling. The governor errors on
+# any frequency beyond the highest safe-point instead of applying it (worst
+# case: daemon bounces and systemd restarts it in 5s with this config). This
+# guards against performance-mode Enable, which targets hardware max (2000)
+# and would otherwise pull an unverified 960 mV operating point.
+[[safe-points]]
+frequency = 500
+voltage = 930
+
+[[safe-points]]
+frequency = 1850
+voltage = 930

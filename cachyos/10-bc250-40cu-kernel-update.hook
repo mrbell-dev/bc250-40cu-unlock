@@ -1,0 +1,17 @@
+# Install to /etc/pacman.d/hooks/10-bc250-40cu-kernel-update.hook
+# Disables the BC-250 40 CU unlock when the kernel package replaces the
+# patched amdgpu module, preventing amdgpu load failure on next boot.
+# The 10- prefix makes this run BEFORE mkinitcpio's 60-/90- hooks, so the
+# regenerated initramfs is built without the stale 40 CU modprobe config.
+
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = linux-cachyos
+
+[Action]
+Description = BC-250: disabling 40 CU unlock (kernel update replaced patched amdgpu)
+When = PostTransaction
+Exec = /usr/local/bin/bc250-40cu-guard.sh

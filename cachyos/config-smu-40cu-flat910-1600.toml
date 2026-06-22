@@ -1,0 +1,81 @@
+# cyan-skillfish-governor-smu config for 40 CU unlocked BC-250 — FLAT 910 mV, 1600 MHz cap
+# Install to /etc/cyan-skillfish-governor-smu/config.toml
+#
+# Step 2 of the iterative frequency raise (step 1 = flat900 @ 1500, fully
+# verified clean 2026-06-11: 5x dynamic verify, FurMark soak 71C/138W,
+# hot + contended + downramp verifies all 0 errors).
+#
+# RULE (see CACHYOS-INSTALL-NOTES.md "CRITICAL FINDING"): voltage must be
+# FLAT across the entire active frequency range. Sloped curves cause silent
+# compute corruption during DVFS ramps at 40 CU on this board.
+# Raising the cap means raising the flat voltage everywhere, idle included.
+#
+# Expected at 1600/910 sustained: ~150 W, ~74-76C (vs 138 W / 71C at 1500/900).
+# Gate before trusting: 5x dynamic verify, pinned-1600 verify, soak, hot verify.
+
+# us
+[timing.intervals]
+sample = 250
+adjust = 100_000
+
+[gpu-usage]
+fix-metrics = true
+method = "busy-flag" # "busy-flag" or "process"
+flush-every = 10
+
+[gpu]
+set-method = "smu"  # "smu" or "kernel"
+
+[dbus]
+enabled = true
+
+[frequency-range]
+min = 500     # MHz
+max = 1600    # MHz  <- step 2 (was 1500)
+
+# MHz/ms
+[timing.ramp-rates]
+normal = 1
+burst = 50
+
+# number of samples
+[timing]
+burst-samples = 60
+down-events = 5
+
+# MHz
+[frequency-thresholds]
+adjust = 10
+
+# %
+[load-target]
+upper = 0.65
+lower = 0.50
+
+#°C
+[temperature]
+throttling = 85
+throttling_recovery = 75
+
+# FLAT voltage 500-1600: transitions change frequency only, never voltage.
+[[safe-points]]
+frequency = 500
+voltage = 910
+
+[[safe-points]]
+frequency = 1600
+voltage = 910
+
+# Above the cap (only relevant if frequency-range.max is raised later);
+# upstream 0.4.6 defaults, monotonicity preserved.
+[[safe-points]]
+frequency = 1700
+voltage = 920
+
+[[safe-points]]
+frequency = 1850
+voltage = 930
+
+[[safe-points]]
+frequency = 2000
+voltage = 960
