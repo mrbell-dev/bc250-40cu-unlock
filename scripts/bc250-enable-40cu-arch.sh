@@ -123,6 +123,38 @@ check_deps() {
     fi
 }
 
+# CachyOS patches the in-kernel DRM GPU scheduler (e.g. 7.1.x drops `num_rqs`
+# from drm_sched_init_args and `sched` from drm_sched_rq). Pristine kernel.org
+# amdgpu therefore FAILS to compile against CachyOS headers. CachyOS publishes a
+# pre-patched source tarball per release whose amdgpu already matches its headers
+# -- that is the only source that builds. The CachyOS release suffix (_tagrel) is
+# not derivable from `uname -r` (it differs from pkgrel), so probe tags high->low.
+download_cachyos_source() {
+    local rel url
+    info "CachyOS kernel detected -- pristine kernel.org amdgpu won't compile"
+    info "against CachyOS's patched DRM scheduler. Fetching CachyOS source."
+    mkdir -p "${BUILDDIR}/src"
+    for rel in 9 8 7 6 5 4 3 2 1; do
+        url="https://github.com/CachyOS/linux/releases/download/cachyos-${KVER_BASE}-${rel}/cachyos-${KVER_BASE}-${rel}.tar.gz"
+        curl -fsIL "$url" >/dev/null 2>&1 || continue
+        info "Downloading CachyOS source (~250 MB): cachyos-${KVER_BASE}-${rel}"
+        if curl -fL --progress-bar "$url" | \
+            tar xz -C "${BUILDDIR}/src" --strip-components=1 \
+                --wildcards \
+                '*/drivers/gpu/drm/amd/' \
+                '*/include/drm/' \
+                '*/include/uapi/drm/' \
+                2>/dev/null \
+           && [ -f "${BUILDDIR}/src/drivers/gpu/drm/amd/amdgpu/gfx_v10_0.c" ]; then
+            echo "$KVER_BASE" > "${BUILDDIR}/src/.bc250-src-version"
+            MODSRC="${BUILDDIR}/src"
+            return 0
+        fi
+        warn "Download/extract failed for cachyos-${KVER_BASE}-${rel}, trying older tag."
+    done
+    return 1
+}
+
 find_source() {
     local d
     # Check common source locations (including Arch /usr/src/linux)
@@ -137,10 +169,28 @@ find_source() {
         fi
     done
 
-    # Check for a pre-extracted tarball left from a previous build
+    # Check for a pre-extracted tarball left from a previous build -- but ONLY
+    # reuse it if it was extracted for THIS kernel's base version. A stale tree
+    # from a previous kernel would otherwise be compiled against the new kernel's
+    # headers and silently produce a wrong/broken module. The stamp is written
+    # by the download paths below.
     if [ -f "${BUILDDIR}/src/drivers/gpu/drm/amd/amdgpu/gfx_v10_0.c" ]; then
-        MODSRC="${BUILDDIR}/src"
-        return 0
+        if [ "$(cat "${BUILDDIR}/src/.bc250-src-version" 2>/dev/null)" = "$KVER_BASE" ]; then
+            MODSRC="${BUILDDIR}/src"
+            return 0
+        fi
+        warn "Stale pre-extracted source (not ${KVER_BASE}) in ${BUILDDIR}/src -- removing."
+        rm -rf "${BUILDDIR}/src"
+    fi
+
+    # CachyOS: must use CachyOS's pre-patched source, not kernel.org (see above).
+    if grep -qi cachyos /proc/version 2>/dev/null || case "$KVER" in *cachyos*) true;; *) false;; esac; then
+        if download_cachyos_source; then
+            return 0
+        fi
+        die "Could not fetch CachyOS source for ${KVER_BASE}.
+  Check that a release exists at https://github.com/CachyOS/linux/releases
+  (tag cachyos-${KVER_BASE}-N), then place its extracted tree at ${BUILDDIR}/src."
     fi
 
     # Download minimal amdgpu subtree directly from kernel.org
@@ -159,6 +209,7 @@ find_source() {
             '*/include/uapi/drm/' \
             2>/dev/null; then
         if [ -f "${BUILDDIR}/src/drivers/gpu/drm/amd/amdgpu/gfx_v10_0.c" ]; then
+            echo "$KVER_BASE" > "${BUILDDIR}/src/.bc250-src-version"
             MODSRC="${BUILDDIR}/src"
             return 0
         fi
